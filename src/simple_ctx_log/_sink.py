@@ -11,6 +11,7 @@ Attributes:
     _O_BINARY: Flag that stops Windows from translating newlines; 0 elsewhere.
     ErrorHandler: Signature of ``on_error``.
     _ADVISORY_LOCKS: Whether the log itself may be locked: only where locks are advisory.
+    _WINDOWS: Appends of several processes can overwrite each other, and an open file cannot be renamed.
     fcntl: The POSIX locking module, None where it does not exist.
     _writing: The queue of each thread that is inside a write; the only shared state.
 """
@@ -45,6 +46,7 @@ _MAX_NESTED = 100  # entries logged while writing one; bounds a stream that logs
 _CHUNK = 1 << 16
 _LOCK_TIMEOUT = 30.0  # only for Windows, which has no blocking lock without a short timeout
 _O_BINARY = getattr(os, "O_BINARY", 0)
+_WINDOWS = os.name == "nt"
 
 ErrorHandler = Callable[[Exception], None]
 
@@ -400,7 +402,8 @@ class FileSink(_Sink):
         )
         self._max_bytes = max_bytes
         self._backup_count = backup_count
-        self._needs_lock = signer is not None or max_bytes > 0
+        # Windows emulates O_APPEND with a seek and a write: not atomic between processes.
+        self._needs_lock = signer is not None or max_bytes > 0 or _WINDOWS
         self._locked = False  # only then may a failed write be truncated away
         self._pid = os.getpid()
         self._fd: int | None = None
@@ -432,7 +435,14 @@ class FileSink(_Sink):
         with self._thread_lock():
             self._forget_parent_files()
             with self._file_lock():
-                self._write_locked(text, fmt, errors)
+                try:
+                    self._write_locked(text, fmt, errors)
+                finally:
+                    if _WINDOWS and self._max_bytes > 0:
+                        # Another process could not rotate a file that we keep open.
+                        stamp = self._stamp
+                        self._close_log()
+                        self._stamp = stamp
 
     def _close_now(self) -> None:
         """Close the descriptors under the thread lock."""

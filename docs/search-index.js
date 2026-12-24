@@ -403,6 +403,7 @@ window.SYMBOLS = [
 ["_view", "_Renderer._view", "_introspect", "method", 1, "_introspect.html#_Renderer._view"],
 ["_warned", "_Sink._warned", "_sink", "attribute", 1, "_sink.html#_Sink._warned"],
 ["warning", "Logger.warning", "logger", "method", 0, "logger.html#Logger.warning"],
+["_WINDOWS", "_WINDOWS", "_sink", "constant", 1, "_sink.html#_WINDOWS"],
 ["_WORD", "_WORD", "_redact", "constant", 1, "_redact.html#_WORD"],
 ["_words", "_words", "_redact", "function", 1, "_redact.html#_words"],
 ["_wrapped_codes", "_wrapped_codes", "_introspect", "function", 1, "_introspect.html#_wrapped_codes"],

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import functools
 import html
 import json
 import re
@@ -904,7 +905,7 @@ class Scope:
                 return
         if self.infer(base) is not None:
             return
-        text = ast.get_source_segment(self.module.text, node) or node.attr
+        text = _source_segment(self.module.text, node) or node.attr
         self.project.unresolved.setdefault(self.symbol.ident, set()).add(" ".join(text.split()))
 
 
@@ -1121,11 +1122,28 @@ class Parameter:
     default: str
 
 
+@functools.lru_cache(maxsize=64)
+def _encoded_lines(text: str) -> tuple[bytes, ...]:
+    """The lines of a source text, encoded because syntax trees count columns in bytes."""
+    return tuple(line.encode("utf-8") for line in text.split("\n"))
+
+
+def _source_segment(text: str, node: ast.AST) -> str:
+    """Like ``ast.get_source_segment``, which splits the whole text again at every call."""
+    start, end = getattr(node, "lineno", None), getattr(node, "end_lineno", None)
+    if start is None or end is None:
+        return ""
+    lines = list(_encoded_lines(text)[start - 1 : end])
+    lines[-1] = lines[-1][: getattr(node, "end_col_offset")]
+    lines[0] = lines[0][getattr(node, "col_offset") :]
+    return b"\n".join(lines).decode("utf-8")
+
+
 def _segment(module: Module, node: ast.AST | None) -> str:
     """The source text of an expression on one line (``ast.unparse`` varies between versions)."""
     if node is None:
         return ""
-    text = ast.get_source_segment(module.text, node) or ""
+    text = _source_segment(module.text, node)
     text = re.sub(r"\s*\n\s*", " ", text)
     return text.replace("( ", "(").replace("[ ", "[").replace(", )", ")").replace(", ]", "]")
 

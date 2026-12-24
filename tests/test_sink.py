@@ -17,6 +17,10 @@ from simple_ctx_log.signer import (
 from simple_ctx_log.verify import verify_files
 
 KEY = b"secret-key"
+WINDOWS = os.name == "nt"
+cannot_remove_open_files = pytest.mark.skipif(
+    WINDOWS, reason="Windows refuses to delete or rename an open file"
+)
 
 
 def signed(path, **kwargs):
@@ -194,19 +198,29 @@ def test_processes_do_not_interleave_unsigned_entries(log):
     expected = {f"{n}-{i}:" + str(n) * 20000 + ":end" for n in range(4) for i in range(50)}
     lines = log.read_text(encoding="utf-8").splitlines()
     assert len(lines) == 200 and set(lines) == expected
-    assert not os.path.exists(f"{log}.lock")
+    assert os.path.exists(f"{log}.lock") == WINDOWS
 
 
 @pytest.mark.parametrize(
     "options, locked",
-    [({}, False), ({"signer": LogSigner(KEY)}, True), ({"max_bytes": 99, "backup_count": 1}, True)],
+    [({}, WINDOWS), ({"signer": LogSigner(KEY)}, True), ({"max_bytes": 99, "backup_count": 1}, True)],
 )
 def test_lock_file_only_when_needed(log, options, locked):
     FileSink(log, **options).write("a", "text")
     assert os.path.exists(f"{log}.lock") == locked
 
 
+def test_windows_mode_releases_the_file_between_rotating_writes(log, monkeypatch):
+    monkeypatch.setattr("simple_ctx_log._sink._WINDOWS", True)
+    sink = signed(log, max_bytes=600, backup_count=50)
+    for i in range(20):
+        sink.write(f"entry {i}", "text")
+        assert sink._fd is None
+    check(rotated(log), 20)
+
+
 def test_unsigned_failed_write_is_not_truncated(log, monkeypatch):
+    monkeypatch.setattr("simple_ctx_log._sink._WINDOWS", False)  # where a lock is always held
     sink = FileSink(log, on_error=lambda error: None)
     sink.write("a", "text")
     real_write = os.write
@@ -265,6 +279,7 @@ def test_rotation_requires_backups(log):
 # --- external changes ----------------------------------------------------------------
 
 
+@cannot_remove_open_files
 @pytest.mark.parametrize("action", ["delete", "rename"])
 def test_file_removed_while_open(log, action):
     sink = signed(log)
@@ -279,6 +294,7 @@ def test_file_removed_while_open(log, action):
         check(rotated(log), 2)
 
 
+@cannot_remove_open_files
 def test_lock_file_removed(log):
     first = signed(log)
     first.write("a", "text")

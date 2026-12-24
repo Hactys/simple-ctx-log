@@ -358,8 +358,8 @@ with Logger(log_file="app.log", stdout=False, max_bytes=1_000_000, backup_count=
 Write errors never reach your code: they go to `on_error`, or produce a single
 warning on stderr. `close()` releases the file, and logging again reopens it.
 
-With rotation or signing, writers of the same file (threads, loggers, processes)
-take turns through a lock on `app.log.lock`, a file that stays next to the log.
+With rotation or signing, and always on Windows, writers of the same file (threads,
+loggers, processes) take turns through a lock on `app.log.lock`, a file that stays next to the log.
 Configure all writers of one file alike.
 
 ## Integrity
@@ -517,7 +517,8 @@ The goal is **understanding**, not verbosity.
 
 **Files and terminals**
 
-- Signing or rotation leaves a `<path>.lock` file next to the log.
+- Signing or rotation leaves a `<path>.lock` file next to the log; on Windows, any log
+  file does.
 - On a console that cannot encode a character, it is written as an escape.
 
 ## Documentation
