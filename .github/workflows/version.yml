@@ -5,12 +5,26 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
   version:
+    needs: test
+    if: "!contains(github.event.head_commit.message, '[skip version]')"
     runs-on: ubuntu-latest
+
+    # Two runs must not compute the same next tag.
+    concurrency:
+      group: auto-version
+      cancel-in-progress: false
 
     permissions:
       contents: write
+      actions: write
 
     steps:
       - name: Checkout
@@ -18,45 +32,59 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-          cache: "pip"
-
-      - name: Install Hatch
+      - name: Tag the next PATCH version
+        id: tag
         run: |
-          python -m pip install --upgrade pip
-          pip install hatch
+          git fetch --force --tags origin
 
-      - name: Run tests
-        run: hatch test
-
-      - name: Auto bump PATCH version
-        if: "!contains(github.event.head_commit.message, '[skip version]')"
-        run: |
-          git config user.name "github-actions"
-          git config user.email "actions@github.com"
+          if [ -n "$(git tag --points-at HEAD --list 'v*')" ]; then
+            echo "HEAD is already tagged: nothing to do."
+            exit 0
+          fi
 
           LAST_TAG=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
-          [ -z "$LAST_TAG" ] && LAST_TAG="v0.0.0"
-          VERSION=${LAST_TAG#v}
+          RANGE=HEAD
+          [ -n "$LAST_TAG" ] && RANGE="$LAST_TAG..HEAD"
 
-          IFS='.' read -r MAJOR MINOR PATCH <<< "$VERSION"
-          PATCH=$((PATCH + 1))
+          # Look at every commit since the last tag, not only at this push:
+          # the concurrency group may drop a pending run.
+          release=false
+          for commit in $(git rev-list --no-merges "$RANGE"); do
+            message=$(git log -1 --format=%B "$commit")
+            [[ "$message" == *"[skip version]"* ]] && continue
+            while IFS= read -r file; do
+              case "$file" in
+                *.md | *.rst | docs/* | LICENSE*) ;;
+                *) release=true ;;
+              esac
+            done < <(git diff-tree --root --no-commit-id --name-only -r "$commit")
+          done
 
-          NEW_TAG="v$MAJOR.$MINOR.$PATCH"
-          RELEASE_DATE=$(date +"%d %b %Y")
-          echo "NEW_TAG=$NEW_TAG" >> $GITHUB_ENV
-          echo "RELEASE_DATE=$RELEASE_DATE" >> $GITHUB_ENV
+          if [ "$release" != true ]; then
+            echo "Only documentation or skipped commits since ${LAST_TAG:-the start}: no new version."
+            exit 0
+          fi
+
+          VERSION=${LAST_TAG:-v0.0.0}
+          IFS='.' read -r MAJOR MINOR PATCH <<< "${VERSION#v}"
+          NEW_TAG="v$MAJOR.$MINOR.$((PATCH + 1))"
 
           git tag "$NEW_TAG"
           git push origin "$NEW_TAG"
+          echo "new_tag=$NEW_TAG" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
-        if: "!contains(github.event.head_commit.message, '[skip version]')"
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ env.NEW_TAG }}
-          name: ${{ env.NEW_TAG }} (${{ env.RELEASE_DATE }})
-          generate_release_notes: false
+        if: steps.tag.outputs.new_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEW_TAG: ${{ steps.tag.outputs.new_tag }}
+        run: gh release create "$NEW_TAG" --verify-tag --title "$NEW_TAG ($(date +'%d %b %Y'))" --notes ""
+
+      # A tag pushed with GITHUB_TOKEN does not trigger other workflows,
+      # but workflow_dispatch is an exception to that rule.
+      - name: Start the PyPI publication
+        if: "!cancelled() && steps.tag.outputs.new_tag != ''"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEW_TAG: ${{ steps.tag.outputs.new_tag }}
+        run: gh workflow run publish.yml --ref "$NEW_TAG"

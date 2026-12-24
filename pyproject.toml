@@ -5,16 +5,33 @@ build-backend = "hatchling.build"
 [project]
 name = "simple_ctx_log"
 dynamic = ["version"]
-description = "Simple contextual logger"
+description = "Contextual logger with automatic call-stack capture and tamper-evident signed logs, standard library only"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
-keywords = []
+keywords = [
+  "logging",
+  "logger",
+  "context",
+  "contextual-logging",
+  "call-stack",
+  "traceback",
+  "structured-logging",
+  "json",
+  "tamper-evident",
+  "hash-chain",
+  "hmac",
+  "audit-log",
+  "asyncio",
+]
 authors = [
   { name = "Hactys" },
 ]
 classifiers = [
   "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
   "Programming Language :: Python",
   "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
@@ -23,31 +40,34 @@ classifiers = [
   "Programming Language :: Python :: 3.14",
   "Programming Language :: Python :: Implementation :: CPython",
   "Programming Language :: Python :: Implementation :: PyPy",
+  "Topic :: Software Development :: Debuggers",
+  "Topic :: Software Development :: Libraries :: Python Modules",
+  "Topic :: System :: Logging",
+  "Typing :: Typed",
 ]
 dependencies = []
 
+[project.scripts]
+simple-ctx-log = "simple_ctx_log.__main__:main"
+
 [project.urls]
-Documentation = "https://github.com/Hactys/simple_ctx_log#readme"
-Issues = "https://github.com/Hactys/simple_ctx_log/issues"
-Source = "https://github.com/Hactys/simple_ctx_log"
+Documentation = "https://github.com/Hactys/simple-ctx-log#readme"
+Issues = "https://github.com/Hactys/simple-ctx-log/issues"
+Source = "https://github.com/Hactys/simple-ctx-log"
 
 [tool.hatch.version]
 source = "vcs"
 
-[tool.hatch.envs.types]
-extra-dependencies = [
-  "mypy>=1.0.0",
-]
-[tool.hatch.envs.types.scripts]
-check = "mypy --install-types --non-interactive {args:src/simple_ctx_log tests}"
+[tool.hatch.build.targets.sdist]
+exclude = ["/docs", "/tools", "/tests/test_docs.py"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
 
 [tool.coverage.run]
 source_pkgs = ["simple_ctx_log", "tests"]
 branch = true
 parallel = true
-omit = [
-  "src/simple_ctx_log/__about__.py",
-]
 
 [tool.coverage.paths]
 simple_ctx_log = ["src/simple_ctx_log", "*/simple_ctx_log/src/simple_ctx_log"]
